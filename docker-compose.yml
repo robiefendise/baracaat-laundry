@@ -1,0 +1,94 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: baracaat-postgres
+    environment:
+      POSTGRES_USER: laundry_user
+      POSTGRES_PASSWORD: laundry_password
+      POSTGRES_DB: baracaat_laundry
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - laundry-network
+
+  # Redis for caching
+  redis:
+    image: redis:7-alpine
+    container_name: baracaat-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - laundry-network
+
+  # Go API Server
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: baracaat-api
+    ports:
+      - "8080:8080"
+    volumes:
+      - .:/app
+      - go_modules:/go/pkg/mod
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=laundry_user
+      - DB_PASSWORD=laundry_password
+      - DB_NAME=baracaat_laundry
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - GO_ENV=development
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - laundry-network
+    restart: unless-stopped
+
+  # NGINX for reverse proxy (optional for development)
+  nginx:
+    image: nginx:alpine
+    container_name: baracaat-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf
+      - ./docker/nginx/ssl:/etc/nginx/ssl
+    depends_on:
+      - api
+    networks:
+      - laundry-network
+
+  # pgAdmin for database management (optional)
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: baracaat-pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@baracaat.com
+      PGADMIN_DEFAULT_PASSWORD: admin123
+    ports:
+      - "5050:80"
+    depends_on:
+      - postgres
+    networks:
+      - laundry-network
+
+volumes:
+  postgres_data:
+  redis_data:
+  go_modules:
+
+networks:
+  laundry-network:
+    driver: bridge
